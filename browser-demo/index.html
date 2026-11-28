@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Traffic Intersection — Semaphore Demo</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600&family=DM+Sans:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#0c0c0e; --panel:#18181d; --line:rgba(255,255,255,0.09); --text:#f0ede8; --dim:#9b9693; --acc:#d4a853; --good:#3ddc84; --bad:#ff5a5a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 'DM Sans', system-ui, sans-serif; }
+  .wrap { max-width:1100px; margin:0 auto; padding:14px 16px; }
+  .tabs { display:flex; gap:4px; margin-bottom:10px; font:500 11px 'JetBrains Mono', monospace; letter-spacing:.1em; text-transform:uppercase; }
+  .tabs a { color:var(--dim); text-decoration:none; padding:5px 10px; border:1px solid var(--line); border-radius:5px; }
+  .tabs a.on { color:#111; background:var(--acc); border-color:var(--acc); }
+  h1 { margin:0; font:600 26px 'Cormorant Garamond', Georgia, serif; }
+  .sub { color:var(--dim); margin:2px 0 12px; }
+  .controls { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 14px; margin-bottom:12px; }
+  label { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--dim); }
+  output { font:500 13px 'JetBrains Mono', monospace; color:var(--acc); min-width:2.6em; }
+  input[type=range] { accent-color:var(--acc); width:110px; }
+  select, button { background:#222228; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 10px; font:inherit; font-size:13px; cursor:pointer; }
+  button:hover, select:hover { border-color:var(--acc); }
+  button.on { background:var(--acc); color:#111; }
+  .main { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:12px; }
+  @media (max-width:860px) { .main { grid-template-columns:1fr; } }
+  canvas { width:min(100%, calc(100vh - 205px)); min-width:280px; margin:0 auto; aspect-ratio:1; display:block; border-radius:8px; border:1px solid var(--line); background:#0b0b0d; }
+  .panel { max-height:calc(100vh - 205px); overflow:auto; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px 14px; font:12.5px/1.5 'JetBrains Mono', monospace; }
+  .panel h3 { font:500 11px 'JetBrains Mono', monospace; letter-spacing:.14em; text-transform:uppercase; color:var(--acc); margin:12px 0 6px; }
+  .panel h3:first-child { margin-top:0; }
+  table { width:100%; border-collapse:collapse; }
+  td, th { padding:2px 4px; text-align:left; } th { color:var(--dim); font-weight:400; }
+  .row { display:flex; justify-content:space-between; }
+  .good { color:var(--good); } .bad { color:var(--bad); } .dim { color:var(--dim); }
+  .chips { display:flex; flex-wrap:wrap; gap:4px; max-height:120px; overflow:auto; }
+  .chip { border-left:4px solid var(--c); background:#222228; padding:1px 6px; border-radius:3px; font-size:11px; }
+  .chip b { color:var(--acc); margin-left:5px; font-weight:500; }
+  .explain { color:var(--dim); font:13px/1.55 'DM Sans', sans-serif; margin-top:12px; }
+  .explain code { color:var(--acc); font-family:'JetBrains Mono', monospace; font-size:12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="tabs"><a class="on" href="#">Traffic intersection</a><a href="../dining/index.html">Dining philosophers</a></nav>
+  <h1>Traffic Intersection: Semaphore Synchronization</h1>
+  <p class="sub">Every car is its own thread. Cars driving east–west and north–south share one intersection, and semaphores decide who goes.</p>
+
+  <div class="controls">
+    <label>Cars <input id="ncars" type="range" min="2" max="48" value="8"><output id="ncarsOut">8</output></label>
+    <label>Speed <input id="speed" type="range" min="1" max="12" value="1"><output id="speedOut">1×</output></label>
+    <label>Algorithm
+      <select id="mode">
+        <option value="improved" selected>Semaphores: final (deadlock-free)</option>
+        <option value="emiliano">Semaphores: original lab version</option>
+        <option value="none">No synchronization</option>
+      </select>
+    </label>
+    <button id="pause">Pause</button>
+    <button id="slow" title="Cars crawl through the intersection, widening the race window">Slow mode</button>
+    <button id="reset">Reset</button>
+  </div>
+
+  <div class="main">
+    <canvas id="road" aria-label="Intersection simulation"></canvas>
+    <div class="panel">
+      <h3>Semaphores</h3>
+      <table><thead><tr><th>name</th><th>val</th><th>queue</th><th>held by</th></tr></thead><tbody id="sems"></tbody></table>
+      <h3>Lightswitch readcount</h3>
+      <div class="row"><span>E–W (inside + first waiting)</span><span id="rc0">0</span></div>
+      <div class="row"><span>N–S (inside + first waiting)</span><span id="rc1">0</span></div>
+      <h3>Safety</h3>
+      <div class="row"><span>Collisions</span><span id="collisions" class="good">0</span></div>
+      <div class="row"><span>Deadlocks</span><span id="deadlocks" class="good">0</span></div>
+      <h3>Fairness (last 600 steps)</h3>
+      <div class="row"><span>E–W passes</span><span id="tp0">0</span></div>
+      <div class="row"><span>N–S passes</span><span id="tp1">0</span></div>
+      <div class="row"><span>E–W longest wait</span><span id="wait0">0.0s</span></div>
+      <div class="row"><span>N–S longest wait</span><span id="wait1">0.0s</span></div>
+      <h3>Passes per car</h3>
+      <div class="chips" id="cars"></div>
+    </div>
+  </div>
+
+  <p class="explain">
+    <b>How it works:</b> the first car from a direction to reach the intersection locks out the other direction. More cars from the same direction can follow it in, and the last one out releases the lock (the readers–writers "lightswitch" pattern).
+    Each car runs as a separate thread, and a random scheduler interleaves them one step at a time, so the races are real. Cars outlined in white are blocked on a semaphore.
+    Switch to <code>No synchronization</code> and watch the collision counter climb.
+    The <code>original lab version</code> never crashes, but stress testing showed it can deadlock. Each direction's semaphore doubled as the other direction's lock, so two first cars arriving together could each hold one lock and wait forever on the other.
+    The final version gives each direction's counter its own mutex and has both directions compete for a single intersection lock, which removes the circular wait.
+    Keys: <code>P</code> pause · <code>S</code> slow mode · <code>R</code> reset.
+  </p>
+</div>
+<script src="traffic.js"></script>
+</body>
+</html>

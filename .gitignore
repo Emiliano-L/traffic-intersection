@@ -1,0 +1,8 @@
+*.o
+a.out
+.DS_Store
+intersection
+balls
+test
+phase[0-9]
+minischeme
